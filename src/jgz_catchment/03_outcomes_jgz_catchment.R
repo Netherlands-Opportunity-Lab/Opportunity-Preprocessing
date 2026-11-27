@@ -15,14 +15,31 @@
 # (org_catchment, postcode_4), not which organisation saw the child. Areas
 # without JGZ data (takeup_exclude: Verian's Apeldoorn) are left out.
 #
-#   Input : the .rds copy of loc$catch_sample_file (output of 01)
-#   Output: output/jgz_catchment_cohort.rds, temp/jgz_catchment/03_sample_size.rds
+# Since 27-11-2026 bereik is an outcome of the JGZ kaart and kloof (Bastian,
+# 20-11-2026), so the cohort file has the same columns as the JGZ cohort file:
+#   org_<age>, pc4_<age>, pc3_<age>  catchment area and the child's PC4 (address
+#                                    at 36 months), the same for every age
+#   sex                              Men / Women
+#   the predictors of step 02        income_parents(_perc)_<age>, wealth,
+#                                    migration background, household type,
+#                                    parents' education (income groups: step 04)
+# Every child of the catchment sample stays in the file; children that 01b or
+# 02 dropped (no known mother, no parental income at any age, no household
+# type) have missing predictors. The analysis leaves a child out of an outcome
+# when it has no parental income at that age, as for every JGZ outcome.
+# Functions: src/lib/P_2_1_jgz_outcomes.R (catchment section).
+#
+#   Input : the .rds copy of loc$catch_sample_file (output of 01),
+#           temp/jgz_catchment/01_cohort.rds (01b), temp/jgz_catchment/02_predictors.rds (02)
+#   Output: temp/jgz_catchment/03_outcomes.rds, temp/jgz_catchment/03_sample_size.rds
+#           (step 04, src/jgz/04_postprocessing_jgz.R, writes output/jgz_catchment_cohort.rds)
 #
 # Run from the repository root.
 # =============================================================================
 
 jgz_config_file <- if (exists("run_config_file")) run_config_file else "config/jgz_catchment.yml"
 source("src/jgz/jgz_helpers.R")
+source(list.files("src/lib", "jgz_outcomes\\.R$", full.names = TRUE))
 
 catch <- readRDS(sub("\\.dta$", ".rds", loc$catch_sample_file))
 
@@ -46,26 +63,59 @@ for (ex in cfg$takeup_exclude) {
   cohort_dat <- cohort_dat[!drop, , drop = FALSE]
 }
 
-for (age in names(cfg$takeup_ages)) {
-  src_col <- paste0("d_observed_", cfg$takeup_ages[[age]])
-  if (!src_col %in% names(cohort_dat)) stop(src_col, " not in the catchment sample")
-  cohort_dat[[paste0(age, "_takeup")]] <- as.integer(haven::zap_labels(cohort_dat[[src_col]]))
-}
-take_cols <- paste0(names(cfg$takeup_ages), "_takeup")
-n_seen <- rowSums(as.matrix(cohort_dat[, take_cols]))
-last_age <- utils::tail(names(cfg$takeup_ages), 1)
-cohort_dat[[paste0(last_age, "_takeup_always")]] <- as.integer(n_seen == length(take_cols))
-cohort_dat[[paste0(last_age, "_takeup_any")]]    <- as.integer(n_seen > 0)
 
+# ---- Outcomes ----------------------------------------------------------------------------
+cohort_dat <- takeup_outcomes(cohort_dat, cfg$takeup_ages)
+last_age <- utils::tail(names(cfg$takeup_ages), 1)
 # same definition as Coen's d_observed_3cms (ever seen) -- a check, not a choice
 stopifnot(all(cohort_dat[[paste0(last_age, "_takeup_any")]] ==
                 as.integer(haven::zap_labels(cohort_dat$d_observed_3cms)), na.rm = TRUE))
+
+
+# ---- Area columns per age and sex (as in the JGZ cohort file) ------------------------------
+geography <- catchment_geography(cohort_dat, names(cfg$takeup_ages), ORG_CODES)
+cohort_dat <- cohort_dat %>%
+  left_join(geography, by = c("RINPERSOONS", "RINPERSOON")) %>%
+  mutate(sex = jgz_sex(gbageslacht))
+message(sprintf("Children without a PC4 (address at the reference age): %d; without sex: %d",
+                sum(is.na(cohort_dat$postcode_4)), sum(is.na(cohort_dat$sex))))
+
+
+# ---- Predictors of step 02 (left join: every child stays) -----------------------------------
+input_cols  <- names(readRDS(file.path(loc$temp_folder, "01_cohort.rds")))
+predictors  <- readRDS(file.path(loc$temp_folder, "02_predictors.rds"))
+cohort_dat  <- join_predictors(cohort_dat, predictors, input_cols)
+rm(predictors)
 check_keys_jgz(cohort_dat, c("RINPERSOONS", "RINPERSOON"), "catchment outcomes")
 
-print(round(colMeans(cohort_dat[, grep("^m[0-9]{3}_", names(cohort_dat), value = TRUE)], na.rm = TRUE), 3))
+
+# ---- Overview: take-up and how many children have a parental income at that age ----------
+y_cols <- grep("^m[0-9]{3}_", names(cohort_dat), value = TRUE)
+overview <- data.frame(
+  outcome  = y_cols,
+  children = vapply(y_cols, function(v) sum(!is.na(cohort_dat[[v]])), numeric(1)),
+  mean     = vapply(y_cols, function(v) round(mean(cohort_dat[[v]], na.rm = TRUE), 3), numeric(1)),
+  with_income = vapply(y_cols, function(v) {
+    inc <- paste0("income_parents_perc_", sub("_.*$", "", v))
+    if (inc %in% names(cohort_dat)) sum(!is.na(cohort_dat[[v]]) & !is.na(cohort_dat[[inc]])) else NA_real_
+  }, numeric(1)),
+  row.names = NULL)
+print(overview, row.names = FALSE)
+write.csv(overview, file.path(loc$temp_folder, "03_outcome_overview.csv"), row.names = FALSE)
+# Take-up among children with and without a parental income at that age: the
+# kaart and kloof only use the first group, so a difference here is selection
+inc_first <- paste0("income_parents_perc_", names(cfg$takeup_ages)[1])
+if (inc_first %in% names(cohort_dat)) {
+  message("Take-up by whether the child has a parental income (", inc_first, "):")
+  print(round(sapply(split(as.data.frame(cohort_dat)[, y_cols, drop = FALSE],
+                           ifelse(is.na(cohort_dat[[inc_first]]), "no income", "income")),
+                     colMeans, na.rm = TRUE), 3))
+}
 print(table(org_catchment = cohort_dat$org_catchment, useNA = "ifany"))
 
-sample_size <- tibble::tibble(n_1_catchment_sample = n_before, n_2_after_takeup_exclude = nrow(cohort_dat))
+
+# ---- Write --------------------------------------------------------------------------------------
+sample_size <- tibble::tibble(n_1_catchment_sample = n_before, n_2_after_takeup_exclude = nrow(cohort_dat),
+                              n_3_with_predictors = sum(!is.na(cohort_dat$migration_background)))
+saveRDS(cohort_dat,  file.path(loc$temp_folder, "03_outcomes.rds"))
 saveRDS(sample_size, file.path(loc$temp_folder, "03_sample_size.rds"))
-saveRDS(cohort_dat, file.path(loc$output_folder, paste0(cfg$cohort_name, "_cohort.rds")))
-message("Written: ", file.path(loc$output_folder, paste0(cfg$cohort_name, "_cohort.rds")))

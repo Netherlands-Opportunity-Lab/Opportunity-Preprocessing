@@ -7,8 +7,13 @@
 # predictors of 02 and the outcomes and postcodes per age of 03. This is the
 # input of the JGZ map tables and gradients (Opportunity-Analysis-Map/JGZ).
 #
-#   Input : temp/jgz/03_outcomes.rds
-#   Output: output/jgz_cohort.rds, temp/jgz/04_sample_size.rds
+# Also step 04 of the catchment sample (config/jgz_catchment.yml, since
+# 27-11-2026): the same income and wealth groups for the take-up outcomes,
+# written to output/jgz_catchment_cohort.rds. Paths and the cohort name come
+# from the config the runner passes (run_config_file).
+#
+#   Input : temp/<cohort>/03_outcomes.rds
+#   Output: output/<cohort>_cohort.rds, temp/<cohort>/04_sample_size.rds
 #
 # Run from the repository root.
 # =============================================================================

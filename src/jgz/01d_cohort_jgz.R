@@ -39,26 +39,9 @@ message(sprintf("Children in the JGZ panel: %s", format(nrow(cohort_dat), big.ma
 
 
 # ---- 2. GBA: birth date, sex, migration background ---------------------------------
-# As prep_gba() in src/newborns/01_cohort_newborns.R: origin, generation and sex
-# as their labels (e.g. "Nederland", "autochtoon", "Mannen"), which is what the
-# predictor step expects.
-gba_cols <- c("RINPERSOONS", "RINPERSOON", "GBAGESLACHT", "GBAGEBOORTEJAAR",
-              "GBAGEBOORTEMAAND", "GBAGEBOORTEDAG", "GBAGENERATIE", "GBAHERKOMSTGROEPERING")
-
-as_label <- function(x) as.character(haven::as_factor(x, levels = "labels"))
-
-prep_gba_jgz <- function(dat) {
-  names(dat) <- toupper(names(dat))
-  dat %>%
-    transmute(RINPERSOONS = as_chr(RINPERSOONS), RINPERSOON = as_chr(RINPERSOON),
-              birthdate = as.Date(paste(as_chr(GBAGEBOORTEJAAR), as_chr(GBAGEBOORTEMAAND),
-                                        as_chr(GBAGEBOORTEDAG), sep = "-")),
-              GBAGESLACHT = as_label(GBAGESLACHT),
-              GBAGENERATIE = as_label(GBAGENERATIE),
-              GBAHERKOMSTGROEPERING = as_label(GBAHERKOMSTGROEPERING))
-}
-
-gba_kids <- read_cbs_jgz(loc$gba_persoon_file, cols = gba_cols,
+# GBA_COLS_JGZ and prep_gba_jgz() are in src/jgz/jgz_helpers.R (also used by
+# src/jgz_catchment/01b): origin, generation and sex as their labels.
+gba_kids <- read_cbs_jgz(loc$gba_persoon_file, cols = GBA_COLS_JGZ,
                          filter_in = list(RINPERSOON = cohort_dat$RINPERSOON)) %>%
   prep_gba_jgz()
 
@@ -68,8 +51,7 @@ birth_max <- as.Date(cfg$child_birth_date_max, format = "%d/%m/%Y")
 cohort_dat <- cohort_dat %>%
   inner_join(gba_kids, by = c("RINPERSOONS", "RINPERSOON")) %>%
   filter(birthdate >= birth_min, birthdate <= birth_max) %>%
-  mutate(sex = case_when(GBAGESLACHT %in% c("Mannen", "Man", "1") ~ "Men",
-                         GBAGESLACHT %in% c("Vrouwen", "Vrouw", "2") ~ "Women")) %>%
+  mutate(sex = jgz_sex(GBAGESLACHT)) %>%
   select(-GBAGESLACHT) %>%
   filter(!is.na(sex))
 
@@ -104,21 +86,13 @@ rm(kindouder)
 
 
 # ---- 4. Parents: migration background fallback and age at birth ---------------------------
-gba_parents <- read_cbs_jgz(loc$gba_persoon_file, cols = gba_cols,
+gba_parents <- read_cbs_jgz(loc$gba_persoon_file, cols = GBA_COLS_JGZ,
                             filter_in = list(RINPERSOON = c(cohort_dat$RINPERSOONMa,
                                                             cohort_dat$RINPERSOONpa))) %>%
   prep_gba_jgz()
 
 # children without origin in GBA get their mother's (as the newborns)
-cohort_dat <- cohort_dat %>%
-  left_join(gba_parents %>% select(RINPERSOONS, RINPERSOON,
-                                   GBAHERKOMSTGROEPERING_ma = GBAHERKOMSTGROEPERING,
-                                   GBAGENERATIE_ma = GBAGENERATIE),
-            by = c("CBKSoortNr_Moeder" = "RINPERSOONS", "Rinpersoon_Moeder" = "RINPERSOON")) %>%
-  mutate(GBAHERKOMSTGROEPERING = ifelse(is.na(GBAHERKOMSTGROEPERING), GBAHERKOMSTGROEPERING_ma,
-                                        GBAHERKOMSTGROEPERING),
-         GBAGENERATIE = ifelse(is.na(GBAGENERATIE), GBAGENERATIE_ma, GBAGENERATIE)) %>%
-  select(-GBAHERKOMSTGROEPERING_ma, -GBAGENERATIE_ma)
+cohort_dat <- fill_origin_from_mother(cohort_dat, gba_parents)
 
 parents_birth <- gba_parents %>% select(RINPERSOONS, RINPERSOON, birthdate)
 cohort_dat <- cohort_dat %>%

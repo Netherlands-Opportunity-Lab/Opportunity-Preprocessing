@@ -8,13 +8,24 @@ outcomes, 04 postprocessing), each with its own config:
 | Cohort | Config | Who | Output |
 |---|---|---|---|
 | `jgz` | `config/jgz.yml` | children with JGZ measurements, born 2005-2018, with a mother in KINDOUDERTAB | `output/jgz_cohort.rds`: one row per child, predictors + outcomes per age (BMI, Van Wiechen, SDQ, visus) |
-| `jgz_catchment` | `config/jgz_catchment.yml` | children living in one organisation's catchment area at 2y, 3y and 3y9m, seen by the JGZ or not | `output/jgz_catchment_cohort.rds` (bereik outcomes) and Coen's `Data_CatchmentArea_3pooled_withvariables_R.dta` |
+| `jgz_catchment` | `config/jgz_catchment.yml` | children living in one organisation's catchment area at 2y, 3y and 3y9m, seen by the JGZ or not | `output/jgz_catchment_cohort.rds`: one row per child, the bereik outcomes with the same predictors and area columns as `jgz_cohort.rds`; and Coen's `Data_CatchmentArea_3pooled_withvariables_R.dta` |
+
+**Bereik in the kaart and kloof (27-11-2026).** Bastian (20-11-2026) asked
+whether bereik is not simply an outcome of the kaart and kloof: a dummy that can
+be aggregated like the others, e.g. bereik for low versus high incomes. So the
+catchment cohort runs the same steps as `jgz` (01, 02 predictors, 03 outcomes,
+04 postprocessing) and its file has the same columns (`org_/pc4_/pc3_<age>`,
+`income_parents(_perc)_<age>`, `income_group_<age>`, `sex`, migration
+background, household type). Opportunity-Analysis-Map/JGZ (kaart) and
+Opportunity-Analysis-Gap/JGZ (kloof) read both cohort files; the separate
+bereik script in the Map repo was removed.
 
 Run them from the repository root, like the other cohorts:
 
 ```
 Rscript P_2_1_run_all.R jgz jgz_catchment          # both, in this order (the catchment sample needs jgz's step 01a)
 Rscript src/lib/P_2_1_run_cohort.R jgz 03 04       # only steps 03 and 04 of jgz
+Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 02 03 04   # catchment without rebuilding the sample
 Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 05   # the optional check of the catchment areas
 ```
 
@@ -48,7 +59,10 @@ They still read the contact-moment files of 01c; to do: read
 | Step | Script | Input | Output | What it does |
 |---|---|---|---|---|
 | 01 | `01_cohort_jgz_catchment.R` | panel (jgz 01a), GBA, KINDOUDER, income, education and health-cost files, `resources/jgz_pc4gebieden.csv` | `Data_CatchmentArea_3pooled_withvariables_R.dta` (+ `.rds`) | Coen's catchment-area sample for the bereik analyses: children living in one organisation's area from 22 to 53 months, observed or not at 2y/3y/3y9m (`d_obs_cat`), with child and family characteristics (step 02 is part of it). Variable names as in Coen's file, so the bereik regression do-file runs on it |
-| 03 | `03_outcomes_jgz_catchment.R` | 01 | `output/jgz_catchment_cohort.rds` | The bereik outcomes under the JGZ names: `m024_takeup`, `m036_takeup`, `m045_takeup` (seen at 2y / 3y / 3y9m), `m045_takeup_always`, `m045_takeup_any`, all with the same denominator |
+| 01b | `01b_cohort_jgz_catchment.R` | 01, GBAPERSOONTAB | `temp/jgz_catchment/01_cohort.rds` | The input of the shared predictor step, as jgz 01d: the catchment children with a known mother (`CBKSoortNr_Moeder` / `Rinpersoon_Moeder`, from KINDOUDERTAB in 01), birth date, origin and generation as GBA labels (helpers `prep_gba_jgz()`, `fill_origin_from_mother()` in `jgz_helpers.R`, shared with 01d) |
+| 02 | `src/newborns/02_predictors_newborns.R` (shared) | 01b, income, wealth, household and education files | `temp/jgz_catchment/02_predictors.rds` | As jgz step 02, with the same settings (`config/jgz_catchment.yml`, keep them equal to `config/jgz.yml`): parental income per take-up age (m024, m036, m045), ranked among all children in NL reaching that age in the same year; wealth, migration background, household type, parents' education. Builds the national income reference again, so it takes as long as jgz step 02 |
+| 03 | `03_outcomes_jgz_catchment.R` (+ catchment section of `src/lib/P_2_1_jgz_outcomes.R`) | 01, 01b, 02 | `temp/jgz_catchment/03_outcomes.rds` | The bereik outcomes under the JGZ names: `m024_takeup`, `m036_takeup`, `m045_takeup` (seen at 2y / 3y / 3y9m), `m045_takeup_always`, `m045_takeup_any`, all with the same denominator; area columns per age as the JGZ cohort (`org_<age>` = catchment area, `pc4_/pc3_<age>` = the child's PC4 at 36 months, the same for every age); `sex`; the predictors of 02 joined onto **every** child (children dropped by 01b or 02 stay, with missing predictors). Prints take-up for children with and without a parental income |
+| 04 | `src/jgz/04_postprocessing_jgz.R` (shared) | 03 | `output/jgz_catchment_cohort.rds` | Income groups per age and wealth groups, as for jgz |
 | 05 (optional) | `05_coverage_per_pc4.R` | panel (jgz 01a), GBA, GBAADRESOBJECTBUS, VSLPOSTCODEBUS, `resources/jgz_pc4gebieden.csv` | `coverage_per_pc4.xlsx` | Check of the catchment areas (Bastian, 27-10-2026): coverage per PC4 x contact moment for every PC4 in the JGZ data, the PC4s *not* in the PC4 file with coverage above 20%, and those per calendar year. Internal only (small counts) |
 
 ## Outcomes (jgz step 03)
@@ -156,7 +170,17 @@ categories).
   (2019: share of never-moved children born 2010-2014 found in the JGZ ID
   file, per PC2/PC3) is removed: the official PC4 catchment file and the
   catchment sample replace it. Coverage *within* the catchment areas comes from
-  `output/jgz_catchment_cohort.rds` (`m<age>_takeup` by `postcode_4` or `org_catchment`).
+  `output/jgz_catchment_cohort.rds` (`m<age>_takeup` by `postcode_4` or `org_catchment`),
+  and since 27-11-2026 from the JGZ kaart and kloof, which treat the take-up
+  outcomes as every other outcome (per area and income group).
+- **Bereik denominator and parental income (27-11-2026).** The cohort file keeps
+  every child of the catchment sample. The kaart and kloof leave a child out of
+  an outcome when it has no parental income at that age (as for every JGZ
+  outcome), so their take-up is over children with a parental income. Children
+  without one (no mother in KINDOUDERTAB, no household income in the window, no
+  household type) may be reached less often; catchment step 03 prints take-up
+  for both groups, so the size of this selection can be checked in the RA. For
+  the bereik paper (all children) use the cohort file itself.
 - **Check of the catchment areas (catchment 05) -- agreed 27 Oct 2026.** Is Coen's PC4
   list complete? 05 computes the coverage for every PC4 where the JGZ saw at
   least one child: denominator = all children in GBA (born in the catchment range)

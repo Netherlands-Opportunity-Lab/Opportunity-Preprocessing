@@ -5,11 +5,25 @@
 # is still written as well (.dta), because the bereik regression do-file and
 # the descriptives script read it.
 #
+# Since 27-11-2026 bereik is an outcome of the JGZ kaart and kloof (Bastian,
+# 20-11-2026: bereik as a dummy outcome, e.g. for low versus high incomes), so
+# this cohort runs the same steps as the JGZ cohort: 01 sample (+ 01b cohort
+# file), 02 predictors (shared with the newborns, the same settings as
+# config/jgz.yml), 03 outcomes, 04 postprocessing (shared with jgz). The
+# output has the same columns as output/jgz_cohort.rds (org_/pc4_/pc3_<age>,
+# income_parents(_perc)_<age>, income_group_<age>, sex, migration_background,
+# type_household, ...), and Opportunity-Analysis-Map/JGZ (kaart) and
+# Opportunity-Analysis-Gap/JGZ (kloof) read both files. The separate bereik
+# script (Map JGZ/Scripts/bereik) was removed.
+#
 # Needs the JGZ panel from step 01a of config/jgz.yml (panel_file below).
 # Run from the repository root:
 #   Rscript P_2_1_run_all.R jgz_catchment
-#   Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 05   # the coverage check (optional)
-# Output: output/jgz_catchment_cohort.rds.
+#   Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 02 03 04   # e.g. without rebuilding the sample
+#   Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 05         # the coverage check (optional)
+# Output: output/jgz_catchment_cohort.rds. Step 02 builds the national income
+# reference (all children in NL) again for this cohort, so it takes about as
+# long as jgz step 02.
 
 default:
   data_preparation:
@@ -87,10 +101,42 @@ default:
     catch_mental_care_cols: [ZVWKEERSTELIJNSPSYCHO, ZVWKGGZ, ZVWKGENBASGGZ, ZVWKSPECGGZ,
                              NOPZVWKGGZMV, NOPZVWKGGZZVINST, NOPZVWKGGZZVZELF, NOPZVWKGGZOVERIG]
 
+    # --- 01b_cohort_jgz_catchment.R and 02 predictors -----------------------------
+    # 01b writes temp/jgz_catchment/01_cohort.rds for the shared predictor step
+    # src/newborns/02_predictors_newborns (as src/jgz/01d for the JGZ cohort):
+    # children with a known mother. 03 joins the predictors back onto EVERY
+    # child of the sample, so the bereik denominator does not change.
+    # The settings below are the same as in config/jgz.yml (keep them equal, so
+    # the take-up outcomes are ranked and grouped like the other JGZ outcomes):
+    # parental income per outcome age = the mother's household income over the
+    # 5 years up to and including the year the child reaches that age, in 2024
+    # prices before averaging, ranked among all children in NL reaching that age
+    # in the same year (Bastian, 20-11-2026). See config/jgz.yml for details.
+    # Birth-date range in the format step 02 reads (dd/mm/yyyy; years of the
+    # parents' education): the same range as catch_birth_date_min/max.
+    child_birth_date_min: "01/01/2005"
+    child_birth_date_max: "31/12/2018"
+    cpi_base_year: 2024
+    # the take-up ages (takeup_ages below)
+    income_outcome_ages: ["m024", "m036", "m045"]
+    income_window_years: 5
+    income_min_years: 1
+    income_rank_population: "national"
+    parent_income_year_min: 2004
+    parent_income_year_max: 2018
+    parent_wealth_year_min: 2005
+    parent_wealth_year_max: 2018
+    childhood_home_age: 0
+    # Nominal age in days of the take-up ages (as outcome_target_days in
+    # config/jgz.yml): the year the child reaches it sets the income window
+    outcome_target_days: {m024: 730, m036: 1095, m045: 1368}
+
     # --- 03_outcomes_jgz_catchment.R ----------------------------------------------
     # Bereik outcomes (m<age>_takeup, m045_takeup_always, m045_takeup_any)
     # from the "observed" flags of 01, per contact moment with the same
     # denominator (27-10-2026). Ages in months of the three windows above.
+    # Area columns org_/pc4_/pc3_<age>: the catchment area and the child's PC4
+    # at the reference age (36 months), the same for every age.
     takeup_ages: {m024: "2y", m036: "3y", m045: "3y9m"}
 
     # --- 05_coverage_per_pc4.R (optional) -----------------------------------------
@@ -134,6 +180,12 @@ default:
     gba_adres_file:   "Bevolking/GBAADRESOBJECTBUS/geconverteerde data/GBAADRESOBJECT2024BUSV1.db"
     vslpostcode_file: "BouwenWonen/VSLPOSTCODEBUS/geconverteerde data/VSLPOSTCODEBUSV2026031.db"
     kindouder_file:   "Bevolking/KINDOUDERTAB/geconverteerde data/KINDOUDER2025TABV2.db"
+    # 02 (src/newborns/02_predictors_newborns; the same files as config/jgz.yml)
+    gba_data:       "Bevolking/GBAPERSOONTAB/2024/geconverteerde data/GBAPERSOON2024TABV3.db"
+    household_data: "Bevolking/GBAHUISHOUDENSBUS/Geconverteerde bestanden/GBAHUISHOUDENS2024BUSV1.db"
+    cpi_index_data: "resources/Consumentenprijzen__prijsindex_2015_100_14112022_221558.xlsx"
+    opleiding_data: "K:/Utilities/Code_Listings/SSBreferentiebestanden/OPLEIDINGSNRREFV36.SAV"
+    cto_data:       "K:/Utilities/Code_Listings/SSBreferentiebestanden/CTOREFV13.SAV"
 
     # --- reference files ------------------------------------------------------------
     # PC4 -> organisation with coverage dates (org, gemeente, postcode_4, aanvang, einde)
@@ -153,10 +205,17 @@ default:
 
   pipeline:
     script_dir: "src/jgz_catchment"
-    scripts: ["01_cohort_jgz_catchment", "03_outcomes_jgz_catchment"]
+    # Step 01 has two parts (01, 01b); steps 02 and 04 are shared with the
+    # newborn and JGZ cohorts.
+    scripts: ["01_cohort_jgz_catchment", "01b_cohort_jgz_catchment", "../newborns/02_predictors_newborns",
+              "03_outcomes_jgz_catchment", "../jgz/04_postprocessing_jgz"]
     # only when asked for by step number: Rscript src/lib/P_2_1_run_cohort.R jgz_catchment 05
     optional_scripts: ["05_coverage_per_pc4"]
 
   final_checks:
     expected_columns: ["m024_takeup", "m036_takeup", "m045_takeup", "m045_takeup_always",
-                       "m045_takeup_any", "org_catchment", "postcode_4"]
+                       "m045_takeup_any", "org_catchment", "postcode_4",
+                       "org_m024", "org_m036", "org_m045", "pc4_m024", "pc4_m045", "pc3_m045", "sex",
+                       "income_parents_m024", "income_parents_perc_m024", "income_parents_perc_m045",
+                       "income_group_m024", "income_group_m045", "wealth_parents",
+                       "migration_background", "type_household", "parents_education"]

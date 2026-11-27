@@ -148,3 +148,52 @@ test_that("config/jgz.yml lists outcomes the functions can make", {
             paste0("y_", names(cfg$visus_ages), "_visus"))
   expect_true(all(y_expected %in% made), info = paste(setdiff(y_expected, made), collapse = ", "))
 })
+
+
+# ---- Catchment sample (bereik) -----------------------------------------------------------
+
+catch_toy <- data.frame(
+  RINPERSOONS = "R", RINPERSOON = c("a", "b", "c", "d"),
+  d_observed_2y = c(1, 0, 1, 0), d_observed_3y = c(1, 1, 0, 0), d_observed_3y9m = c(1, 1, 1, 0),
+  org_catchment = c(6, 7, 10, 12), postcode_4 = c(5911, 7701, 8181, 1234),
+  stringsAsFactors = FALSE)
+ages_toy <- list(m024 = "2y", m036 = "3y", m045 = "3y9m")
+org_codes_toy <- c(LimburgNoord = 6, ZONL = 7, Verian = 10, org12 = 12)
+
+test_that("takeup_outcomes makes the take-up per moment, always and any, with the same denominator", {
+  out <- takeup_outcomes(catch_toy, ages_toy)
+  expect_equal(out$m024_takeup, c(1L, 0L, 1L, 0L))
+  expect_equal(out$m036_takeup, c(1L, 1L, 0L, 0L))
+  expect_equal(out$m045_takeup_always, c(1L, 0L, 0L, 0L))
+  expect_equal(out$m045_takeup_any, c(1L, 1L, 1L, 0L))
+  expect_error(takeup_outcomes(catch_toy, list(m024 = "5y")), "d_observed_5y")
+})
+
+test_that("catchment_org keeps organisation codes and maps Coen's area numbers 1-4", {
+  expect_equal(catchment_org(c(6, 7, 10, 12, NA), org_codes_toy), c(6, 7, 10, 12, NA))
+  expect_equal(catchment_org(c(1, 2, 3, 4), org_codes_toy), c(6, 7, 10, 12))
+  expect_error(catchment_org(c(6, 55), org_codes_toy), "neither")
+})
+
+test_that("catchment_geography gives org_/pc4_/pc3_<age>, the same for every age", {
+  g <- catchment_geography(catch_toy, names(ages_toy), org_codes_toy)
+  expect_named(g, c("RINPERSOONS", "RINPERSOON", "org_m024", "pc4_m024", "pc3_m024",
+                    "org_m036", "pc4_m036", "pc3_m036", "org_m045", "pc4_m045", "pc3_m045"))
+  expect_equal(g$org_m024, c(6, 7, 10, 12))
+  expect_equal(g$pc4_m045, c(5911L, 7701L, 8181L, 1234L))
+  expect_equal(g$pc3_m036, c(591L, 770L, 818L, 123L))
+})
+
+test_that("join_predictors keeps every child and adds only the predictor columns", {
+  input <- data.frame(RINPERSOONS = "R", RINPERSOON = c("a", "b", "c"), birthdate = as.Date("2010-01-01"),
+                      stringsAsFactors = FALSE)
+  # step 02 dropped child c (no income) and d was never in its input (no mother)
+  pred <- data.frame(input[1:2, ], income_parents_perc_m024 = c(0.2, 0.7), migration_background = "x",
+                     stringsAsFactors = FALSE)
+  out <- join_predictors(takeup_outcomes(catch_toy, ages_toy), pred, names(input))
+  expect_equal(nrow(out), 4)
+  expect_equal(out$income_parents_perc_m024, c(0.2, 0.7, NA, NA))
+  expect_false("birthdate" %in% names(out))
+  expect_error(join_predictors(catch_toy, input, names(input)), "no predictor columns")
+  expect_error(join_predictors(catch_toy, rbind(pred, pred), names(input)), "duplicate")
+})

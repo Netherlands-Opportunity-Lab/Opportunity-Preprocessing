@@ -83,6 +83,50 @@ is_blank <- function(x) {
 # RINPERSOONS etc. as plain text, whatever haven made of it
 as_chr <- function(x) trimws(as.character(zap_labels(x)))
 
+# ---- GBA: children's birth date, sex and origin -------------------------------------
+# Used by src/jgz/01d (JGZ cohort) and src/jgz_catchment/01b (catchment sample),
+# so both cohorts give the shared predictor step (src/newborns/02_predictors_newborns)
+# the same input. As prep_gba() in src/newborns/01_cohort_newborns.R: origin,
+# generation and sex as their labels (e.g. "Nederland", "autochtoon", "Mannen"),
+# which is what the predictor step expects.
+GBA_COLS_JGZ <- c("RINPERSOONS", "RINPERSOON", "GBAGESLACHT", "GBAGEBOORTEJAAR",
+                  "GBAGEBOORTEMAAND", "GBAGEBOORTEDAG", "GBAGENERATIE", "GBAHERKOMSTGROEPERING")
+
+as_label <- function(x) as.character(haven::as_factor(x, levels = "labels"))
+
+prep_gba_jgz <- function(dat) {
+  names(dat) <- toupper(names(dat))
+  dat %>%
+    transmute(RINPERSOONS = as_chr(RINPERSOONS), RINPERSOON = as_chr(RINPERSOON),
+              birthdate = as.Date(paste(as_chr(GBAGEBOORTEJAAR), as_chr(GBAGEBOORTEMAAND),
+                                        as_chr(GBAGEBOORTEDAG), sep = "-")),
+              GBAGESLACHT = as_label(GBAGESLACHT),
+              GBAGENERATIE = as_label(GBAGENERATIE),
+              GBAHERKOMSTGROEPERING = as_label(GBAHERKOMSTGROEPERING))
+}
+
+# "Men" / "Women" from GBAGESLACHT (label or code; 1 = boy, 2 = girl)
+jgz_sex <- function(x) {
+  x <- as_chr(x)
+  case_when(x %in% c("Mannen", "Man", "1") ~ "Men",
+            x %in% c("Vrouwen", "Vrouw", "2") ~ "Women")
+}
+
+# Children without origin in GBA get their mother's (as the newborns).
+# `cohort_dat` has CBKSoortNr_Moeder / Rinpersoon_Moeder; `gba_parents` is the
+# output of prep_gba_jgz() for the parents.
+fill_origin_from_mother <- function(cohort_dat, gba_parents) {
+  cohort_dat %>%
+    left_join(gba_parents %>% select(RINPERSOONS, RINPERSOON,
+                                     GBAHERKOMSTGROEPERING_ma = GBAHERKOMSTGROEPERING,
+                                     GBAGENERATIE_ma = GBAGENERATIE),
+              by = c("CBKSoortNr_Moeder" = "RINPERSOONS", "Rinpersoon_Moeder" = "RINPERSOON")) %>%
+    mutate(GBAHERKOMSTGROEPERING = ifelse(is.na(GBAHERKOMSTGROEPERING), GBAHERKOMSTGROEPERING_ma,
+                                          GBAHERKOMSTGROEPERING),
+           GBAGENERATIE = ifelse(is.na(GBAGENERATIE), GBAGENERATIE_ma, GBAGENERATIE)) %>%
+    select(-GBAHERKOMSTGROEPERING_ma, -GBAGENERATIE_ma)
+}
+
 # Report a count next to the number in the Stata log, without stopping.
 check_n <- function(actual, expected, what) {
   status <- if (isTRUE(all.equal(actual, expected))) "OK" else "DIFFERS"

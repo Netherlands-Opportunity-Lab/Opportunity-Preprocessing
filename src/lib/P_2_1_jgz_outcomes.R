@@ -1,4 +1,5 @@
-# JGZ outcomes -- functions used by src/jgz/03_outcomes_jgz.R
+# JGZ outcomes -- functions used by src/jgz/03_outcomes_jgz.R and (the catchment
+# section at the end) src/jgz_catchment/03_outcomes_jgz_catchment.R
 #
 # Each function takes the contact-moment rows of the JGZ cohort (the cm_<visit>
 # files of 01c, bound together: one row per child x age in days, with `cm`,
@@ -205,4 +206,77 @@ visus_outcomes <- function(rows, ages, target_days, abnormal = c("3", "onvoldoen
     res
   })
   join_children(out)
+}
+
+
+# ---- Catchment sample: bereik (take-up) --------------------------------------------------
+# Used by src/jgz_catchment/03_outcomes_jgz_catchment.R. Since 27-11-2026
+# bereik is an outcome of the JGZ kaart and kloof like every other JGZ
+# outcome, so the catchment cohort file has the same columns: outcomes
+# m<age>_takeup*, area columns org_/pc4_/pc3_<age> and the predictors of step 02.
+
+#' Take-up outcomes from the "observed" flags of the catchment sample (step 01):
+#' m<age>_takeup = seen at that contact moment, plus <last age>_takeup_always
+#' (seen at all) and <last age>_takeup_any (seen at least once), all with the
+#' same denominator (27-10-2026).
+#' @param catch       catchment sample, with d_observed_<moment> columns
+#' @param takeup_ages named list age -> contact moment, e.g. list(m024 = "2y")
+takeup_outcomes <- function(catch, takeup_ages) {
+  for (age in names(takeup_ages)) {
+    src_col <- paste0("d_observed_", takeup_ages[[age]])
+    if (!src_col %in% names(catch)) stop(src_col, " not in the catchment sample")
+    catch[[paste0(age, "_takeup")]] <- as.integer(haven::zap_labels(catch[[src_col]]))
+  }
+  take_cols <- paste0(names(takeup_ages), "_takeup")
+  n_seen <- rowSums(as.matrix(as.data.frame(catch)[, take_cols, drop = FALSE]))
+  last_age <- utils::tail(names(takeup_ages), 1)
+  catch[[paste0(last_age, "_takeup_always")]] <- as.integer(n_seen == length(take_cols))
+  catch[[paste0(last_age, "_takeup_any")]]    <- as.integer(n_seen > 0)
+  catch
+}
+
+#' Organisation code (6, 7, 10, 12) of the catchment area. The R rebuild of the
+#' catchment sample stores the organisation codes; Coen's Stata file numbered the
+#' areas 1-4. Both are accepted; `org_codes` is the vector of codes in area order
+#' (ORG_CODES in src/jgz/jgz_helpers.R).
+catchment_org <- function(x, org_codes) {
+  raw <- as.numeric(haven::zap_labels(x))
+  vals <- unique(raw[!is.na(raw)])
+  if (all(vals %in% org_codes)) return(raw)
+  if (all(vals %in% seq_along(org_codes))) return(unname(org_codes[raw]))
+  stop("org_catchment has values that are neither organisation codes (", paste(org_codes, collapse = ", "),
+       ") nor area numbers 1-", length(org_codes), ": ", paste(sort(vals), collapse = ", "))
+}
+
+#' Area columns per take-up age, named as in the JGZ cohort (org_<age>,
+#' pc4_<age>, pc3_<age>), so the kaart and kloof treat the take-up outcomes like
+#' the other outcomes. Bereik is about where the child lives (27-10-2026): org =
+#' the catchment area (the child lived there during all three windows), pc4 =
+#' the child's address at the reference age of step 01 (postcode_4, 36 months,
+#' as Coen), the same for every age, so every take-up outcome has the same
+#' denominator per area.
+catchment_geography <- function(catch, ages, org_codes) {
+  org <- catchment_org(catch$org_catchment, org_codes)
+  pc4 <- as.integer(haven::zap_labels(catch$postcode_4))
+  out <- as.data.frame(catch)[, KEYS_JGZ, drop = FALSE]
+  for (age in ages) {
+    out[[paste0("org_", age)]] <- org
+    out[[paste0("pc4_", age)]] <- pc4
+    out[[paste0("pc3_", age)]] <- pc4 %/% 10L
+  }
+  out
+}
+
+#' Join the predictors of step 02 onto ALL children (left join). Step 02 drops
+#' children without a parental income at any age or without a household type,
+#' and 01b those without a known mother; for an outcome with a fixed denominator
+#' such as bereik those children must stay in the file, with missing predictors.
+#' Only the columns step 02 added are taken (`input_cols` = the columns of its
+#' input, 01_cohort.rds).
+join_predictors <- function(children, predictors, input_cols) {
+  new_cols <- setdiff(names(predictors), c(input_cols, names(children)))
+  if (length(new_cols) == 0) stop("join_predictors: no predictor columns to add")
+  pred <- as.data.frame(predictors)[, c(KEYS_JGZ, new_cols), drop = FALSE]
+  if (anyDuplicated(pred[, KEYS_JGZ])) stop("join_predictors: duplicate children in the predictors")
+  left_join(children, pred, by = KEYS_JGZ)
 }
