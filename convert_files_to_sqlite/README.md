@@ -35,7 +35,7 @@ intragenerational samples):
 | age21 | GBAPERSOON, GBAADRESOBJECT, KINDOUDER, GBAHUISHOUDENS, VSLPOSTCODE, VSLGWB | – |
 | age35 | GBAPERSOON (02 only), GBAADRESOBJECT, KINDOUDER, GBAHUISHOUDENS, VSLPOSTCODE, VSLGWB, LEVCYCLWOONNIETWOON, **SECMBUS**, **SPOLISBUS** (each year that has a `.db`) | GBAPERSOON2018TABV2 (hard-coded in 01) |
 | age35_current_address | VSLPOSTCODE | GBAADRESOBJECT2024BUSV1, VSLGWB2025TAB03V1 |
-| age45_current_address, age55_current_address | GBAPERSOON, GBAADRESOBJECT, KINDOUDER, VSLPOSTCODE, LEVCYCLWOONNIETWOON, **SECMBUS**, **SPOLISBUS** (each year that has a `.db`) | VSLGWB2025TAB03V1 |
+| age45_current_address, age55_current_address | GBAPERSOON, GBAADRESOBJECT, KINDOUDER, VSLPOSTCODE, VSLGWB, LEVCYCLWOONNIETWOON, **SECMBUS**, **SPOLISBUS** (each year that has a `.db`) | – |
 
 All reads of these files go through `read_cbs()`, which looks at the path in the config:
 `.db` → filtered inside SQLite; `.sav` → `read_sav()` plus the same filter in R. So moving
