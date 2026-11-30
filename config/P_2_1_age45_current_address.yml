@@ -92,7 +92,7 @@ default:
     # SPOLISBUS (yearly): folder with converted SPOLISBUS<year>V<n>.db files; empty: only
     # 'geconverteerde data' next to the .sav
     spolis_db_folder: ""
-    secm_data: "InkomenBestedingen/SECMBUS/geconverteerde data/SECMBUS2024V1.db"
+    secm_data: "InkomenBestedingen/SECMBUS/geconverteerde data/SECMBUS2025V1.db"
     woon_data: "BouwenWonen/LEVCYCLWOONNIETWOONBUS/geconverteerde data/LEVCYCLWOONNIETWOONBUSV2025123.db"
     # regions of the current address (as age35_current_address)
     postcode_data: "BouwenWonen/VSLPOSTCODEBUS/geconverteerde data/VSLPOSTCODEBUSV2026031.db"
