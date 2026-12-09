@@ -79,6 +79,45 @@ test_that("wiechen_outcomes: _can = + or M, _notseen = - or M, no-M items, langu
   expect_equal(get("e", "m045_questions_can"), 1L);  expect_equal(get("e", "m045_questions_notseen"), 1L)
 })
 
+test_that("cumulative_best: best score up to the last contact in the interval", {
+  rows <- bind_rows(
+    row("a", "18months", 550, code = "+"),
+    row("a", "2years", 730, code = "-"),      # later -, best stays + (reached at 550)
+    row("b", "14months", 420, code = "M"),    # history before the interval counts
+    row("b", "2years", 740, code = NA),       # seen at 2y without a score
+    row("c", "2years", 700, code = "-"),
+    row("c", "3years", 1100, code = "+"),     # after the interval: not used
+    row("d", "14months", 420, code = "+"),    # not seen in the interval: no value
+    row("e", "2years", 730, code = NA))       # seen, never scored: missing
+  out <- cumulative_best(rows, "code", c("18months", "2years"))
+  get <- function(rin, col) out[[col]][out$RINPERSOON == rin]
+  expect_equal(get("a", "value"), "+"); expect_equal(get("a", "leeftijd"), 550)
+  expect_equal(get("a", "last_value"), "-"); expect_equal(get("a", "end_age"), 730)
+  expect_equal(get("b", "value"), "M")
+  expect_equal(get("c", "value"), "-")
+  expect_false(any(c("d", "e") %in% out$RINPERSOON))
+})
+
+test_that("wiechen_outcomes with cumulative = TRUE", {
+  rows <- bind_rows(
+    row("a", "18months", 550, zin2w = "1", pop6 = "2"),
+    row("a", "2years", 730, zin2w = "2", pop6 = "1"),   # words2: + earlier; bodyparts: + now
+    row("b", "14months", 420, zin2w = "3", pop6 = "2"),
+    row("b", "2years", 730, zin2w = NA, pop6 = "2"))    # words2 M from 14 months; bodyparts never +
+  args <- list(rows = rows, ages = list(m024 = c("18months", "2years")),
+               items = list(m024 = list(words2 = "zin2w", bodyparts = "pop6")),
+               target_days = target, delay_complete = TRUE)
+  cum <- suppressMessages(do.call(wiechen_outcomes, c(args, cumulative = TRUE)))
+  get <- function(out, rin, col) out[[col]][out$RINPERSOON == rin]
+  expect_equal(get(cum, "a", "m024_words2_can"), 1L);  expect_equal(get(cum, "a", "m024_words2_notseen"), 0L)
+  expect_equal(get(cum, "a", "m024_language_delay"), 0L)
+  expect_equal(get(cum, "b", "m024_words2_can"), 1L);  expect_equal(get(cum, "b", "m024_words2_notseen"), 1L)
+  expect_equal(get(cum, "b", "m024_language_delay"), 1L)
+  closest <- do.call(wiechen_outcomes, c(args, cumulative = FALSE))
+  expect_equal(get(closest, "a", "m024_words2_can"), 0L)   # closest to 730 is the - at 730
+  expect_true(is.na(get(closest, "b", "m024_words2_can")))   # 14 months is outside the interval
+})
+
 test_that("language_delay: only core items, and only when all core items are scored", {
   rows <- bind_rows(
     row("a", "2years", 730, zin2w = "1", pop6 = "1", noemt = "2"),   # extra item -: not core

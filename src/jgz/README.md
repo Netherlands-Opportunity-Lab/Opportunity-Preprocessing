@@ -87,7 +87,11 @@ up to 2018 only children born early 2005 reach 13.5 years (31 children).
 One measurement per child per age: the one closest to the nominal age
 (`outcome_target_days`) among the contact moments listed for that age, per
 item. Van Wiechen at m024 uses the 18-month and 2-year contacts, at m036 the 3y
-contact, at m045 the 3y and 3y9m contacts (as the map tables). Items and ages
+contact, at m045 the 3y and 3y9m contacts (as the map tables). Exception since
+09-12-2026: Van Wiechen is **cumulative** (`wiechen_cumulative: TRUE`): per item
+the best score (+ > M > -) over the child's whole history (`wiechen_history_cms`)
+up to the child's last contact in those contact moments; see the open points
+below. Items and ages
 follow the filled cells of the 2019 descriptives (sheet D8,
 `20190208BR Descriptives bijgeschaafd.xlsx`; checked 11-11-2026): visus is
 not used at groep 2 (545 conclusions; recorded there as a Landolt-C result). Open choices for Bastian: p90/p10
@@ -96,6 +100,32 @@ within sex or not, the SDQ cut-off, the visus definition, and which of
 categories).
 
 ## Decisions and open points
+
+- **Cumulative Van Wiechen (03) -- implemented 09-12-2026, choices still OPEN.**
+  Bastian (08-12-2026): "als je het eerder kan, kun je het later ook", so per
+  item take a max over the history up to the last contact in the interval.
+  `cumulative_best()` in `src/lib/P_2_1_jgz_outcomes.R`; `wiechen_cumulative:
+  FALSE` gives the old rule (closest to the nominal age). Choices Nils made
+  (09-12-2026) that still need Bastian's OK:
+  1. *Order of the max:* + > M > - (M = only reported by the parent counts as
+     better than -, worse than +). On a tie the earliest age is kept.
+  2. *End of the history:* the child's last contact of **any** kind (any row)
+     in the contact moments of that age (`wiechen_ages`, e.g. 18months and
+     2years for m024), not only contacts with a score on the item. Later
+     contacts (e.g. 3 years for m024) are not used.
+  3. *Only children seen at that age* get a value: a score from an earlier
+     contact without any contact in the interval gives no value, so the
+     denominator stays "children seen at that age".
+  4. *language_delay* uses the cumulative item scores: delay = a core item
+     never scored + or M up to that contact (still only for children with all
+     core items scored).
+  "Seen but no value" stays missing (Bastian, 08-12-2026), as before: a child
+  without any score on an item up to the end gets NA. Caveats: children seen
+  longer or more often have more chances of a +, which may differ per
+  organisation; for children who moved, the history depends on the transfer
+  of the file (see `src/jgz_catchment/check_outside_catchment.R`). 03 prints
+  per item how many children have a later score below their best (+ then -):
+  check this in the RA.
 
 - **01a against Stata.** 01a prints the counts from the Stata log next to its
   own, e.g. `[OK] exact duplicate health rows dropped: 3,166 (Stata log: 3,166)`.

@@ -13,6 +13,10 @@
 # moments listed for that age; on a tie the older measurement. When an age
 # combines several items (Van Wiechen), each item gets its own closest
 # measurement.
+# Exception (09-12-2026, config wiechen_cumulative): Van Wiechen items can
+# instead take the best score over the child's whole history up to the last
+# contact at that age (cumulative_best()); see the open points in
+# src/jgz/README.md.
 #
 # Tested in tests/testthat/test-jgz-outcomes.R (no CBS data needed).
 
@@ -32,6 +36,45 @@ closest_measurement <- function(rows, var, cms, target, keep = character(0)) {
   d <- d[!duplicated(d[, KEYS_JGZ]), , drop = FALSE]
   d$dist <- NULL
   names(d)[names(d) == var] <- "value"
+  rownames(d) <- NULL
+  d
+}
+
+#' Cumulative value of `var` per child (Van Wiechen, 09-12-2026; Bastian,
+#' 08-12-2026: "als je het eerder kan, kun je het later ook"): the best score
+#' over the child's whole history up to his/her last contact in the contact
+#' moments `cms`. Children without any contact in `cms` get no row; children
+#' seen in `cms` but without any score up to then get no row either (so
+#' "seen but no value" stays missing).
+#' @param order scores from worst to best; values not in `order` are skipped
+#' @return data frame: RINPERSOONS, RINPERSOON, value, leeftijd (the earliest
+#'   age at which the best score was recorded), last_value (the most recent
+#'   score up to the end), end_age (the last contact in `cms`)
+cumulative_best <- function(rows, var, cms, order = c("-", "M", "+")) {
+  # end of the history: the child's last contact (any row) in the interval
+  end <- rows[rows$cm %in% cms, c(KEYS_JGZ, "leeftijd"), drop = FALSE]
+  end <- end[order(end$RINPERSOONS, end$RINPERSOON, -end$leeftijd), , drop = FALSE]
+  end <- end[!duplicated(end[, KEYS_JGZ]), , drop = FALSE]
+  names(end)[names(end) == "leeftijd"] <- "end_age"
+  d <- rows[!is.na(rows[[var]]) & rows[[var]] %in% order, c(KEYS_JGZ, "leeftijd", var), drop = FALSE]
+  d <- merge(d, end, by = KEYS_JGZ)
+  d <- d[d$leeftijd <= d$end_age, , drop = FALSE]
+  if (nrow(d) == 0) {
+    return(data.frame(RINPERSOONS = character(0), RINPERSOON = character(0), value = character(0),
+                      leeftijd = numeric(0), last_value = character(0), end_age = numeric(0),
+                      stringsAsFactors = FALSE))
+  }
+  d$rank <- match(d[[var]], order)
+  # most recent score (to count children whose last score is below their best)
+  last <- d[order(d$RINPERSOONS, d$RINPERSOON, -d$leeftijd), , drop = FALSE]
+  last <- last[!duplicated(last[, KEYS_JGZ]), c(KEYS_JGZ, var), drop = FALSE]
+  names(last)[names(last) == var] <- "last_value"
+  # best score; on a tie the earliest age at which it was reached
+  d <- d[order(d$RINPERSOONS, d$RINPERSOON, -d$rank, d$leeftijd), , drop = FALSE]
+  d <- d[!duplicated(d[, KEYS_JGZ]), c(KEYS_JGZ, "leeftijd", var, "end_age"), drop = FALSE]
+  names(d)[names(d) == var] <- "value"
+  d <- merge(d, last, by = KEYS_JGZ)
+  d <- d[, c(KEYS_JGZ, "value", "leeftijd", "last_value", "end_age")]
   rownames(d) <- NULL
   d
 }
@@ -127,15 +170,28 @@ wiechen_code <- function(x) {
 #'   items of that age scored (missing otherwise), so every child is judged on
 #'   the same items (decided 11-11-2026); FALSE: for children with at least one
 #'   core item scored
+#' @param cumulative FALSE: per item the score closest to the nominal age
+#'   (closest_measurement()); TRUE: per item the best score (+ > M > -) over
+#'   the whole history up to the child's last contact at that age
+#'   (cumulative_best(); 09-12-2026). `rows` must then also hold the earlier
+#'   contact moments. language_delay then means: a core item never scored + or
+#'   M up to that contact.
 wiechen_outcomes <- function(rows, ages, items, target_days, no_m = character(0),
-                             delay_items = NULL, delay_complete = FALSE) {
+                             delay_items = NULL, delay_complete = FALSE, cumulative = FALSE) {
   out <- lapply(names(ages), function(age) {
     per_item <- lapply(names(items[[age]]), function(item) {
       var <- items[[age]][[item]]
       if (!var %in% names(rows)) stop("Van Wiechen variable ", var, " not in the contact-moment files")
       r <- rows[, c(KEYS_JGZ, "cm", "leeftijd")]
       r$code <- wiechen_code(rows[[var]])
-      d <- closest_measurement(r, "code", ages[[age]], target_days[[age]])
+      if (isTRUE(cumulative)) {
+        d <- cumulative_best(r, "code", ages[[age]])
+        n_down <- sum(match(d$last_value, c("-", "M", "+")) < match(d$value, c("-", "M", "+")))
+        message(sprintf("Van Wiechen %s_%s (cumulative): %d children, %d of them with a later score below their best",
+                        age, item, nrow(d), n_down))
+      } else {
+        d <- closest_measurement(r, "code", ages[[age]], target_days[[age]])
+      }
       res <- d[, KEYS_JGZ]
       if (item %in% no_m) {
         res[[paste0(age, "_", item)]] <- as.integer(d$value == "+")

@@ -143,6 +143,18 @@ default:
       m036: ["words3", "intelligible_familiar"]
       m045: ["questions", "intelligible", "questions2"]
     language_delay_complete: TRUE
+    # Cumulative Van Wiechen (Bastian, 08-12-2026: "als je het eerder kan, kun
+    # je het later ook"; implemented 09-12-2026). TRUE: per item the BEST score
+    # (+ > M > -) over the child's whole history up to his/her last contact (any
+    # row) in the contact moments of that age in wiechen_ages; later contacts
+    # are not used. Only children seen at that age get a value; seen but never
+    # scored stays missing. language_delay then = a core item never scored + or
+    # M up to then. FALSE: the score closest to the nominal age (as before).
+    # Choices made without Bastian yet: see "Open points" in src/jgz/README.md.
+    wiechen_cumulative: TRUE
+    # Contact moments read for that history (01c names; everything before 3y9m)
+    wiechen_history_cms: ["4wks", "8wks", "3months", "4months", "6months", "9months", "11months",
+                          "14months", "18months", "2years", "3years", "3years9m"]
 
     # SDQ total score (m<age>_sdq<cutoff> = score >= cutoff). Scores above
     # sdq_max are impossible (range 0-40) and set to missing. At 3y9m (11k

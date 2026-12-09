@@ -42,6 +42,9 @@ sample_size <- readRDS(file.path(loc$temp_folder, "02_sample_size.rds"))
 age_lists <- list(bmi = cfg$bmi_ages, wiechen = cfg$wiechen_ages, sdq = cfg$sdq_ages,
                   visus = cfg$visus_ages)
 cms_needed <- unique(unlist(age_lists))
+# Cumulative Van Wiechen (09-12-2026): also the earlier contact moments, for the
+# history before the interval of each age
+if (isTRUE(cfg$wiechen_cumulative)) cms_needed <- unique(c(cms_needed, unlist(cfg$wiechen_history_cms)))
 
 rows <- do.call(rbind, lapply(cms_needed, function(k) {
   f <- file.path(loc$contact_moment_folder, paste0("cm_", k, ".rds"))
@@ -66,7 +69,8 @@ target_days <- cfg$outcome_target_days
 outcomes <- join_children(list(
   bmi_outcomes(rows, cfg$bmi_ages, target_days, z_max = cfg$bmi_z_max, by_sex = cfg$bmi_cutoffs_by_sex),
   wiechen_outcomes(rows, cfg$wiechen_ages, cfg$wiechen_items, target_days, no_m = unlist(cfg$wiechen_no_m),
-                   delay_items = cfg$language_delay_items, delay_complete = cfg$language_delay_complete),
+                   delay_items = cfg$language_delay_items, delay_complete = cfg$language_delay_complete,
+                   cumulative = isTRUE(cfg$wiechen_cumulative)),
   sdq_outcomes(rows, cfg$sdq_ages, target_days, cutoff = cfg$sdq_cutoff, max_score = cfg$sdq_max,
                score_ages = unlist(cfg$sdq_score_ages)),
   visus_outcomes(rows, cfg$visus_ages, target_days, abnormal = unlist(cfg$visus_abnormal),
