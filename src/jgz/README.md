@@ -243,3 +243,8 @@ categories).
   `Opportunity-Analysis-Map/JGZ/resources`; the copy in "Background info
   preprocessing JGZ" on SharePoint has broken quoting. PC4 8080 is listed for
   Verian and org12; the catchment sample applies Coen's correction (Verian 8080 -> 8180).
+  Added 16-12-2026 for Verian (org 10), missing from Coen's list: 8171 and
+  8172 (Vaassen, gemeente Epe; the list only had the non-residential 8170) and
+  7382 (Klarenbeek, part in Voorst). Found with `check_outside_catchment.R`
+  (12-14% of org 10 contacts outside all areas, the organisation itself
+  registered the children there).
